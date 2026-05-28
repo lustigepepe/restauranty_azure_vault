@@ -1,0 +1,56 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: restauranty-auth
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - restauranty
+  selector:
+    matchLabels:
+      app: auth
+  endpoints:
+    - targetPort: 3001
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: restauranty-discounts
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - restauranty
+  selector:
+    matchLabels:
+      app: discounts
+  endpoints:
+    - targetPort: 3002
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: restauranty-items
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - restauranty
+  selector:
+    matchLabels:
+      app: items
+  endpoints:
+    - targetPort: 3003
+      path: /metrics
+      interval: 15s

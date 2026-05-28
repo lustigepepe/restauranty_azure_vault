@@ -1,0 +1,42 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# CSI Driver: deployment patch
+#
+# Add these two sections (volumes + volumeMounts) to EVERY deployment that
+# needs secrets. The pod does NOT need to read the mounted files — the mount
+# is only required so the CSI driver creates the `restauranty-secrets` K8s
+# Secret. The env vars flow in via `envFrom: secretRef` as before.
+#
+# Apply to: auth, discounts, items deployments.
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth           # change to: discounts / items
+  namespace: restauranty
+spec:
+  template:
+    spec:
+
+      # ── ADD THIS ──────────────────────────────────────────────────────────
+      volumes:
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: "restauranty-akv-csi"
+      # ──────────────────────────────────────────────────────────────────────
+
+      containers:
+        - name: auth   # change to: discounts / items
+          # envFrom stays exactly as-is — no changes needed here
+          envFrom:
+            - secretRef:
+                name: restauranty-secrets
+
+          # ── ADD THIS ──────────────────────────────────────────────────────
+          volumeMounts:
+            - name: secrets-store
+              mountPath: "/mnt/secrets"
+              readOnly: true
+          # ──────────────────────────────────────────────────────────────────

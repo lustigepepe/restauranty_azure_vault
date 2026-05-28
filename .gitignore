@@ -1,0 +1,14 @@
+client/node_modules
+mobile/node_modules
+server/node_modules
+**/.env
+backend/*/node_modules
+mobile/.expo
+solution/terraform/terraform.tfstate
+solution/terraform/terraform.tfstate.backup
+solution/k8s/secrets.yaml
+solution/terraform/terraform.tfstate
+solution/terraform/terraform.tfstate.backup
+solution/k8s/secrets.yaml
+solution/terraform/.terraform/
+solution/terraform/.terraform.lock.hcl

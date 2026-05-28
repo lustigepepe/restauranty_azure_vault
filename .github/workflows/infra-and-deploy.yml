@@ -1,0 +1,225 @@
+name: Infrastructure & Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# ── GitHub Actions Secrets you must create ────────────────────────────────────
+# Go to: Settings → Secrets and variables → Actions → New repository secret
+#
+# AZURE_CREDENTIALS        — output of: az ad sp create-for-rbac --sdk-auth
+# ARM_SUBSCRIPTION_ID      — az account show --query id
+# ARM_TENANT_ID            — az account show --query tenantId
+# ARM_CLIENT_ID            — from the SP above
+# ARM_CLIENT_SECRET        — from the SP above
+#
+# DOCKERHUB_USERNAME       — Docker Hub username
+# DOCKERHUB_TOKEN          — Docker Hub access token
+# ─────────────────────────────────────────────────────────────────────────────
+
+env:
+  TF_WORKING_DIR: ./terraform
+
+jobs:
+  # ── 1. Terraform: provision infra (RG, AKS, Key Vault) ───────────────────
+  terraform:
+    name: Terraform Apply
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || '' }}
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.7.0"
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform validate
+
+      - name: Terraform Plan
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform plan -out=tfplan
+
+      - name: Terraform Apply
+        if: github.ref == 'refs/heads/main'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform apply -auto-approve tfplan
+
+  # ── 2. Detect which services changed ─────────────────────────────────────
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      auth: ${{ steps.filter.outputs.auth }}
+      discounts: ${{ steps.filter.outputs.discounts }}
+      items: ${{ steps.filter.outputs.items }}
+      client: ${{ steps.filter.outputs.client }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            auth:
+              - 'backend/auth/**'
+            discounts:
+              - 'backend/discounts/**'
+            items:
+              - 'backend/items/**'
+            client:
+              - 'client/**'
+
+  # ── 3. Build & Push Docker images ────────────────────────────────────────
+  build-auth:
+    name: Build & Push Auth
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.auth == 'true'
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: docker/setup-buildx-action@v3.10.0
+      - uses: docker/login-action@v3.4.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6.16.0
+        with:
+          context: ./backend/auth
+          file: ./backend/auth/Dockerfile.auth
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/restauranty-auth:latest
+
+  build-discounts:
+    name: Build & Push Discounts
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.discounts == 'true'
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: docker/setup-buildx-action@v3.10.0
+      - uses: docker/login-action@v3.4.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6.16.0
+        with:
+          context: ./backend/discounts
+          file: ./backend/discounts/Dockerfile.discounts
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/restauranty-discounts:latest
+
+  build-items:
+    name: Build & Push Items
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.items == 'true'
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: docker/setup-buildx-action@v3.10.0
+      - uses: docker/login-action@v3.4.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6.16.0
+        with:
+          context: ./backend/items
+          file: ./backend/items/Dockerfile.items
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/restauranty-items:latest
+
+  build-client:
+    name: Build & Push Client
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: docker/setup-buildx-action@v3.10.0
+      - uses: docker/login-action@v3.4.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6.16.0
+        with:
+          context: ./client
+          file: ./client/Dockerfile.client
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/restauranty-client:latest
+
+  # ── 4. Deploy to AKS ──────────────────────────────────────────────────────
+  deploy:
+    name: Deploy to AKS
+    runs-on: ubuntu-latest
+    needs: [terraform, build-auth, build-discounts, build-items, build-client]
+    if: |
+      github.ref == 'refs/heads/main' &&
+      always() &&
+      !contains(needs.*.result, 'failure')
+
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Get AKS credentials
+        uses: azure/aks-set-context@v3
+        with:
+          resource-group: hagen-restauranty-rg2
+          cluster-name: hagen-vault-aks
+
+      - name: Apply Kubernetes manifests
+        run: |
+          kubectl apply -f k8s/namespace.yaml
+          kubectl apply -f k8s/secrets-csi/secretproviderclass.yaml
+          kubectl apply -f k8s/mongo/
+          kubectl apply -f k8s/auth/
+          kubectl apply -f k8s/discounts/
+          kubectl apply -f k8s/items/
+          kubectl apply -f k8s/client/
+          kubectl apply -f k8s/ingress.yaml
+
+      - name: Restart changed deployments
+        run: |
+          if [ "${{ needs.build-auth.result }}"      == "success" ]; then kubectl rollout restart deployment/auth      -n restauranty; fi
+          if [ "${{ needs.build-discounts.result }}" == "success" ]; then kubectl rollout restart deployment/discounts -n restauranty; fi
+          if [ "${{ needs.build-items.result }}"     == "success" ]; then kubectl rollout restart deployment/items     -n restauranty; fi
+          if [ "${{ needs.build-client.result }}"    == "success" ]; then kubectl rollout restart deployment/client    -n restauranty; fi
+
+      - name: Wait for rollouts
+        run: |
+          if [ "${{ needs.build-auth.result }}"      == "success" ]; then kubectl rollout status deployment/auth      -n restauranty; fi
+          if [ "${{ needs.build-discounts.result }}" == "success" ]; then kubectl rollout status deployment/discounts -n restauranty; fi
+          if [ "${{ needs.build-items.result }}"     == "success" ]; then kubectl rollout status deployment/items     -n restauranty; fi
+          if [ "${{ needs.build-client.result }}"    == "success" ]; then kubectl rollout status deployment/client    -n restauranty; fi
+
+      - name: Install Prometheus & Grafana
+        run: |
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update
+          helm upgrade --install monitoring \
+            prometheus-community/kube-prometheus-stack \
+            --namespace monitoring \
+            --create-namespace \
+            --values Solution/monitoring/values.yaml
