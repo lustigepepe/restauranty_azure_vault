@@ -146,14 +146,14 @@ jobs:
 
       - name: Apply Kubernetes manifests
         run: |
-          kubectl apply -f k8s/namespace.yaml
-          kubectl apply -f k8s/secrets-csi/secretproviderclass.yaml
-          kubectl apply -f k8s/mongo/
-          kubectl apply -f k8s/auth/
-          kubectl apply -f k8s/discounts/
-          kubectl apply -f k8s/items/
-          kubectl apply -f k8s/client/
-          kubectl apply -f k8s/ingress.yaml
+          kubectl apply -f solution/k8s/namespace.yaml
+          kubectl apply -f solution/k8s/secrets-sci/secretproviderclass.yaml
+          kubectl apply -f solution/k8s/mongo/
+          kubectl apply -f solution/k8s/auth/
+          kubectl apply -f solution/k8s/discounts/
+          kubectl apply -f solution/k8s/items/
+          kubectl apply -f solution/k8s/client/
+          kubectl apply -f solution/k8s/ingress.yaml
 
       - name: Restart changed deployments
         run: |
@@ -177,4 +177,4 @@ jobs:
             prometheus-community/kube-prometheus-stack \
             --namespace monitoring \
             --create-namespace \
-            --values Solution/monitoring/values.yaml
+            --values solution/monitoring/values.yaml
